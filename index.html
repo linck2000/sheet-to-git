@@ -56,8 +56,75 @@
         .item-id { font-family: monospace; font-weight: bold; font-size: 1rem; color: #0d6efd; }
         .issue-text { color: #dc3545; font-weight: bold; font-size: 0.9rem; }
 
-        /* 🔥 新增：序號欄位樣式 */
         .index-col { font-weight: bold; color: #6c757d; text-align: center; width: 50px; }
+        .table { overflow-wrap: anywhere; }
+        .table .item-id { color: #145cb5; }
+        .table .status-badge { max-width: 100%; }
+
+        @media (max-width: 767.98px) {
+            body { padding: 10px; }
+            .container-fluid { padding: 0; }
+            .header-bar { gap: 8px; padding: 13px 12px; margin-bottom: 14px; }
+            .header-bar h4 { font-size: clamp(1rem, 4.7vw, 1.2rem); }
+            .header-bar .text-end { flex-shrink: 0; line-height: 1.15; }
+            .header-bar small { display: none; }
+            #pills-tab { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+            .nav-pills .nav-link { width: 100%; margin: 0; padding: 10px 4px; }
+            .search-input { font-size: 1rem; min-height: 44px; }
+            .search-container { margin-bottom: 14px; }
+            .accordion-button { font-size: 1rem; padding: 15px 12px; }
+            .accordion-item { margin-bottom: 9px; }
+
+            /* 手機沿用同一筆表格資料，讓長單號與異常說明能跨行顯示。 */
+            .table, .table tbody { display: block; }
+            .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+            .table tbody tr {
+                display: grid;
+                grid-template-columns: auto minmax(0, 1fr) minmax(0, auto);
+                grid-template-areas:
+                    "num name status"
+                    "id id id"
+                    "vendor vendor vendor"
+                    "detail detail detail"
+                    "qc qc qc"
+                    "issue issue issue";
+                align-items: start;
+                column-gap: 8px;
+                padding: 14px;
+                border-bottom: 1px solid #dce3eb;
+            }
+            .table tbody tr:nth-child(even) { background: #f8fafc; }
+            .table tbody tr:last-child { border: 0; }
+            .table tbody td {
+                min-width: 0; padding: 0; border: 0; box-shadow: none; background: none;
+                line-height: 1.5; font-size: 0.94rem; color: #24374b;
+            }
+            .table td.index-col {
+                grid-area: num; width: auto; min-width: 26px; padding: 2px 5px;
+                background: #e7f1ff; color: #145cb5; border-radius: 6px; font-size: 0.875rem;
+            }
+            .finished-goods-section td.index-col { background: #dff3e9; color: #155e45; }
+            .table td.product-name { grid-area: name; font-size: 1.05rem; font-weight: 700; }
+            .result-col { grid-area: status; max-width: 7rem; }
+            .status-badge { padding: 3px 8px; min-width: 0; font-size: 0.875rem; }
+            .bg-wait { color: #795700; }
+            .bg-pass { color: #17633c; }
+            .bg-fail { color: #a1251a; }
+            .table td[data-label] {
+                display: grid; grid-template-columns: 4.5rem minmax(0, 1fr);
+                column-gap: 6px; margin-top: 4px; white-space: pre-line;
+            }
+            .table td[data-label]::before {
+                content: attr(data-label); font: 0.875rem/1.6 "Microsoft JhengHei", sans-serif;
+                color: #596b80;
+            }
+            .table td.item-id { grid-area: id; margin-top: 10px; color: #145cb5; }
+            .vendor-col { grid-area: vendor; }
+            .detail-col { grid-area: detail; }
+            .qc-col { grid-area: qc; }
+            .issue-col { grid-area: issue; }
+            .issue-col:empty::after { content: "-"; color: #596b80; }
+        }
     </style>
 </head>
 <body>
@@ -95,7 +162,7 @@
 
             <div class="search-container">
                 <span class="search-icon">🔍</span>
-                <input type="text" id="globalSearch" class="form-control form-control-lg search-input" placeholder="搜尋：料號、廠商、品名、批號、異常...">
+                <input type="search" id="globalSearch" class="form-control form-control-lg search-input" aria-label="搜尋料號、廠商、品名、批號、QC單號或異常" placeholder="搜尋料號、品名、QC單號等">
             </div>
 
             <div class="tab-content" id="pills-tabContent">
@@ -142,8 +209,8 @@
                 return;
             }
 
-            let rawDataMap = {};
-            let finishedDataMap = {};
+            const rawDataMap = Object.create(null);
+            const finishedDataMap = Object.create(null);
 
             data.forEach(item => {
                 let type = item.type || "";
@@ -172,132 +239,109 @@
                 }
             });
 
-            // 這裡維持原樣，保留效期/批號的切換邏輯
-            renderAccordion('accordionRaw', rawDataMap, '原料', '入貨日', '有效日期', 'expiry');
-            renderAccordion('accordionFinished', finishedDataMap, '成品', '製造日', '批號', 'batch');
-
-            enableSearch();
+            const raw = setupAccordion('accordionRaw', rawDataMap, '原料', '入貨日', '有效日期', 'expiry');
+            const finished = setupAccordion('accordionFinished', finishedDataMap, '成品', '製造日', '批號', 'batch');
+            const search = document.getElementById('globalSearch');
+            let timer;
+            search.addEventListener('input', () => {
+                clearTimeout(timer);
+                timer = setTimeout(() => {
+                    const keyword = search.value.trim().toLowerCase();
+                    raw(keyword);
+                    finished(keyword);
+                }, 180);
+            });
 
             document.getElementById('loader').style.display = 'none';
             document.getElementById('main-content').style.display = 'block';
         }
 
-        function renderAccordion(elementId, dataMap, label, datePrefix, colLabel, dataKey) {
-            const container = document.getElementById(elementId);
-            const sortedDates = Object.keys(dataMap).sort().reverse(); 
-
-            if (sortedDates.length === 0) {
-                container.innerHTML = `<div class="text-center py-5 text-muted">無${label}檢驗紀錄</div>`;
-                return;
-            }
-
-            let html = "";
-            sortedDates.forEach((date, index) => {
-                let items = dataMap[date];
-                
-                let collapseClass = "collapse"; 
-                let buttonClass = "accordion-button collapsed";
-                let countBadge = `<span class="badge bg-secondary ms-2 rounded-pill">${items.length} 筆</span>`;
-
-                // 🔥 修改重點：加入 (item, i) 參數，i 就是從 0 開始的序號
-                let rows = items.map((item, i) => {
-                    let s = item.status;
-                    let badgeClass = "bg-wait"; 
-                    if (s.includes("合格") && !s.includes("不合格")) badgeClass = "bg-pass";
-                    if (s.includes("不合格")) badgeClass = "bg-fail";
-
-                    let issueDisplay = item.issue ? `<span class="issue-text">${item.issue}</span>` : "";
-                    let dynamicColValue = item[dataKey] || "-";
-
-                    return `
-                        <tr>
-                            <td class="index-col">${i + 1}</td>
-                            <td class="item-id">${item.id}</td>
-                            <td class="d-none d-sm-table-cell">${item.vendor}</td>
-                            <td>${item.name}</td>
-                            <td>${dynamicColValue}</td>
-                            <td>${item.qcNo}</td>
-                            <td class="text-center"><span class="status-badge ${badgeClass}">${s}</span></td>
-                            <td>${issueDisplay}</td>
-                        </tr>
-                    `;
-                }).join("");
-
-                html += `
-                    <div class="accordion-item">
-                        <h2 class="accordion-header" id="heading-${elementId}-${index}">
-                            <button class="${buttonClass}" type="button" data-bs-toggle="collapse" data-bs-target="#collapse-${elementId}-${index}">
-                                📅 ${datePrefix}: ${date} ${countBadge}
-                            </button>
-                        </h2>
-                        <div id="collapse-${elementId}-${index}" class="accordion-collapse ${collapseClass}" data-bs-parent="#${elementId}">
-                            <div class="accordion-body p-0">
-                                <table class="table table-hover mb-0 table-striped">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th width="5%" class="text-center">#</th>
-                                            <th width="12%">料號</th>
-                                            <th width="18%" class="d-none d-sm-table-cell">廠商</th>
-                                            <th width="18%">品名</th>
-                                            <th width="13%">${colLabel}</th>
-                                            <th width="12%">QC單號</th>
-                                            <th width="10%" class="text-center">判定</th>
-                                            <th width="12%">異常狀況</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>${rows}</tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            });
-            container.innerHTML = html;
+        function escapeHtml(value) {
+            return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
         }
 
-        function enableSearch() {
-            const searchInput = document.getElementById('globalSearch');
-            
-            searchInput.addEventListener('input', function(e) {
-                const keyword = e.target.value.toLowerCase().trim();
-                const allAccordionItems = document.querySelectorAll('.accordion-item');
+        function detailTable(items, colLabel, dataKey) {
+            const rows = items.map(item => {
+                const statusClass = item.status.includes("不合格") ? "bg-fail" :
+                    item.status.includes("合格") ? "bg-pass" : "bg-wait";
+                return `<tr>
+                    <td class="index-col">${item.number}</td>
+                    <td class="item-id" data-label="料號">${escapeHtml(item.id)}</td>
+                    <td class="vendor-col" data-label="廠商">${escapeHtml(item.vendor)}</td>
+                    <td class="product-name">${escapeHtml(item.name)}</td>
+                    <td class="detail-col" data-label="${colLabel}">${escapeHtml(item[dataKey] || '-')}</td>
+                    <td class="qc-col" data-label="QC單號">${escapeHtml(item.qcNo)}</td>
+                    <td class="result-col text-center"><span class="status-badge ${statusClass}">${escapeHtml(item.status)}</span></td>
+                    <td class="issue-col" data-label="異常狀況">${item.issue ? `<span class="issue-text">${escapeHtml(item.issue)}</span>` : ''}</td>
+                </tr>`;
+            }).join('');
+            return `<table class="table table-hover mb-0 table-striped">
+                <thead class="table-light"><tr>
+                    <th width="5%" class="text-center">#</th>
+                    <th width="12%">料號</th>
+                    <th width="18%">廠商</th>
+                    <th width="18%">品名</th>
+                    <th width="13%">${colLabel}</th>
+                    <th width="12%">QC單號</th>
+                    <th width="10%" class="text-center">判定</th>
+                    <th width="12%">異常狀況</th>
+                </tr></thead>
+                <tbody>${rows}</tbody>
+            </table>`;
+        }
 
-                allAccordionItems.forEach(accItem => {
-                    const rows = accItem.querySelectorAll('tbody tr');
-                    let hasMatch = false;
+        function setupAccordion(elementId, dataMap, label, datePrefix, colLabel, dataKey) {
+            const container = document.getElementById(elementId);
+            const dates = Object.keys(dataMap).sort().reverse();
+            dates.forEach(date => dataMap[date].forEach((item, i) => {
+                item.number = i + 1;
+                item.searchText = [item.number, item.id, item.vendor, item.name, item[dataKey],
+                    item.qcNo, item.status, item.issue].join(' ').toLowerCase();
+            }));
 
-                    rows.forEach(row => {
-                        const text = row.innerText.toLowerCase();
-                        if (text.includes(keyword)) {
-                            row.style.display = '';
-                            hasMatch = true;
-                        } else {
-                            row.style.display = 'none';
-                        }
-                    });
+            // 日期收合時不保留數萬列 DOM。搜尋直接比對資料，仍可找到尚未展開的紀錄。
+            let groups;
+            function fill(panel) {
+                const items = groups[panel.dataset.group].items;
+                panel.firstElementChild.innerHTML = detailTable(items, colLabel, dataKey);
+            }
+            container.addEventListener('show.bs.collapse', e => fill(e.target));
+            container.addEventListener('hidden.bs.collapse', e => e.target.firstElementChild.replaceChildren());
 
-                    const collapseDiv = accItem.querySelector('.accordion-collapse');
-                    const btn = accItem.querySelector('.accordion-button');
-
-                    if (hasMatch) {
-                        accItem.style.display = '';
-                        if (keyword !== "") {
-                            collapseDiv.classList.add('show');
-                            btn.classList.remove('collapsed');
-                            btn.setAttribute('aria-expanded', 'true');
-                        }
-                    } else {
-                        accItem.style.display = 'none';
-                    }
-
-                    if (keyword === "") {
-                         collapseDiv.classList.remove('show');
-                         btn.classList.add('collapsed');
-                         btn.setAttribute('aria-expanded', 'false');
-                         rows.forEach(r => r.style.display = '');
-                    }
-                });
-            });
+            function render(keyword) {
+                groups = dates.map(date => ({
+                    date,
+                    items: keyword ? dataMap[date].filter(item => item.searchText.includes(keyword)) : dataMap[date]
+                })).filter(group => group.items.length);
+                if (!groups.length) {
+                    const message = keyword ? '找不到符合的' + label + '紀錄' : '無' + label + '檢驗紀錄';
+                    container.innerHTML = `<div class="text-center py-5 text-muted">${message}</div>`;
+                    return;
+                }
+                // 少量搜尋結果直接顯示，常見關鍵字則只展開最新一天。
+                const smallResult = keyword && groups.reduce((n, group) => n + group.items.length, 0) <= 200;
+                container.innerHTML = groups.map(({ date, items }, i) => {
+                    const expanded = Boolean(keyword && (smallResult || i === 0));
+                    const id = `collapse-${elementId}-${i}`;
+                    return `<div class="accordion-item">
+                        <h2 class="accordion-header">
+                            <button class="accordion-button${expanded ? '' : ' collapsed'}" type="button"
+                                    data-bs-toggle="collapse" data-bs-target="#${id}"
+                                    aria-expanded="${expanded}" aria-controls="${id}">
+                                📅 ${datePrefix}: ${escapeHtml(date)}
+                                <span class="badge bg-secondary ms-2 rounded-pill">${items.length} 筆</span>
+                            </button>
+                        </h2>
+                        <div id="${id}" class="accordion-collapse collapse${expanded ? ' show' : ''}"
+                             data-group="${i}" ${smallResult ? '' : `data-bs-parent="#${elementId}"`}>
+                            <div class="accordion-body p-0"></div>
+                        </div>
+                    </div>`;
+                }).join('');
+                container.querySelectorAll('.accordion-collapse.show').forEach(fill);
+            }
+            render('');
+            return render;
         }
 
         init();
